@@ -16,6 +16,8 @@ jobs:
       matrix:
         pyside6: ["6.11.2", "6.9.3"]
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
     timeout-minutes: 45
     steps:
       - name: Check out source
