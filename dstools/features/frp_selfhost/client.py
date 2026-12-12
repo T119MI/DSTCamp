@@ -151,7 +151,7 @@ class FrpcProcess:
             self.proc = subprocess.Popen(
                 [str(self.frpc_exe), "-c", str(self.config_path)],
                 cwd=str(self.frpc_exe.parent),
-                # frpc never reads stdin. DEVNULL avoids inheriting a blocked anonymous pipe,\n                # which can crash Go 1.25+ os.init() under Wine/Winlator.\n                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                # frpc never reads stdin. DEVNULL avoids inheriting an anonymous pipe.\n                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 creationflags=_SUBPROCESS_FLAGS,
             )
