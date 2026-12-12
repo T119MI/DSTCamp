@@ -298,7 +298,8 @@ def probe_login(frpc_exe: Path, config_path: Path, timeout: float = 15.0) -> lis
     成功返回 None，失败返回 frpc 的输出行，供 frpc_diagnosis 取原因；超时也算失败。探测完立即结束进程。"""
     proc = subprocess.Popen(
         [str(frpc_exe), "-c", str(config_path)], cwd=str(frpc_exe.parent),
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,\n        text=True, encoding="utf-8", errors="replace",
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace",
         creationflags=_SUBPROCESS_FLAGS,
     )
     lines: list[str] = []
