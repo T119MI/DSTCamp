@@ -11,7 +11,7 @@ from dstools.models import (
     SaveSource,
     Shard,
 )
-from dstools.shared.app_settings import get_klei_root_override, get_selected_account
+from dstools.shared.app_settings import get_klei_root_override, get_selected_account, portable_mode_enabled
 from dstools.shared.steam_discovery import read_active_steam_account, read_steam_login_users
 
 # Klei 根目录名：Steam 版 DoNotStarveTogether，WeGame 版 DoNotStarveTogetherRail，两棵独立目录树可并存
@@ -146,13 +146,17 @@ def discover_environment(klei_root: Path | None = None,
     """扫描 Steam 与 WeGame 两棵目录树：根目录下的存档为 SERVER，用户 ID 目录下的为 LOCAL，
     合并到同一列表，用 Cluster.platform 区分。
 
-    Steam 版手动指定了存档根目录时，服务器存档从指定目录扫描；游戏客户端只认默认位置，
-    账号与本地存档仍从自动找到的目录扫描（见 DSTEnvironment.client_klei_root）。
+    Steam 版手动指定了存档根目录时，服务器存档从指定目录扫描；普通模式下游戏客户端仍从默认位置扫描。
+    便携模式下服务器与本地存档必须都从 U 盘内的同一棵 Klei 目录扫描。
     """
     override = get_klei_root_override()
     if klei_root is None:
         klei_root = override or auto_klei_root()
-    client_root = auto_klei_root() if override is not None and klei_root == override else klei_root
+    if override is not None and klei_root == override:
+        # 普通模式的手动服务器目录不应改变客户端本地存档位置；便携模式则必须把两者都留在 U 盘。
+        client_root = override if portable_mode_enabled() else auto_klei_root()
+    else:
+        client_root = klei_root
     if wegame_klei_root is None:
         wegame_klei_root = find_wegame_klei_root()
 
