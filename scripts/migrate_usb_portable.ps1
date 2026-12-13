@@ -49,7 +49,9 @@ try {
         }
         $sourceFull = [IO.Path]::GetFullPath($source).TrimEnd('\')
         $targetFull = [IO.Path]::GetFullPath($item.Target).TrimEnd('\')
-        if ($sourceFull.Equals($targetFull, [StringComparison]::OrdinalIgnoreCase) -or $targetFull.StartsWith($sourceFull + "\", [StringComparison]::OrdinalIgnoreCase)) {
+        if ($sourceFull.Equals($targetFull, [StringComparison]::OrdinalIgnoreCase) -or
+            $targetFull.StartsWith($sourceFull + "\", [StringComparison]::OrdinalIgnoreCase) -or
+            $sourceFull.StartsWith($targetFull + "\", [StringComparison]::OrdinalIgnoreCase)) {
             throw ("源目录与目标目录重叠，已停止以防止误复制：" + $sourceFull)
         }
 
