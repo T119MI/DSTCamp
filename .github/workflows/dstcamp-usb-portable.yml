@@ -32,7 +32,10 @@ jobs:
         run: |
           $root = "portable-package"
           New-Item -ItemType Directory -Force "$root/DSTCamp", "$root/Data/Klei/DoNotStarveTogether" | Out-Null
-          Copy-Item "release/DSTCamp-" + (python -c "from dstools import __version__; print(__version__)") + ".exe" "$root/DSTCamp/DSTCamp.exe"
+          $version = python -c "from dstools import __version__; print(__version__)"
+          $exe = "release/DSTCamp-$version.exe"
+          if (!(Test-Path $exe)) { throw "Build output missing: $exe" }
+          Copy-Item $exe "$root/DSTCamp/DSTCamp.exe"
           Copy-Item "启动DSTCamp便携版.bat" "$root/启动DSTCamp便携版.bat"
           @'
           DSTCamp USB portable package
