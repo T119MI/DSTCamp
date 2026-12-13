@@ -1,0 +1,64 @@
+name: Build DSTCamp 2.3.0 USB Portable
+on:
+  push:
+    branches: [feature/dst-usb-portable-2.3.0]
+    paths:
+      - "dstools/**"
+      - "scripts/**"
+      - "pyproject.toml"
+      - "icons/**"
+      - "tools/**"
+      - "启动DSTCamp便携版.bat"
+      - ".github/workflows/dstcamp-usb-portable-2.3.0.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project and build dependencies
+        run: python -m pip install -e ".[build]"
+      - name: Compile portable-mode source
+        run: python -m compileall -q dstools scripts
+      - name: Run test suite
+        run: python tests/run_all.py
+      - name: Build DSTCamp executable
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: python scripts/build_exe.py --unsigned --skip-world-audit
+      - name: Package USB portable layout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = "portable-package"
+          New-Item -ItemType Directory -Force "$root/DSTCamp", "$root/Data/DSTCamp", "$root/Data/Klei/DoNotStarveTogether" | Out-Null
+          $version = python -c "from dstools import __version__; print(__version__)"
+          $exe = "release/DSTCamp-$version.exe"
+          if (!(Test-Path $exe)) { throw "Build output missing: $exe" }
+          Copy-Item $exe "$root/DSTCamp/DSTCamp.exe"
+          Copy-Item "启动DSTCamp便携版.bat" "$root/启动DSTCamp便携版.bat"
+          @'
+          DSTCamp 2.3.0 USB portable package
+
+          Start with 启动DSTCamp便携版.bat.
+          All DSTCamp settings, cache, persistent data and security files are stored under Data/DSTCamp.
+          Klei local and server saves are stored under Data/Klei/DoNotStarveTogether.
+          Steam is intentionally not included; each computer must have its own Steam/game installation.
+
+          For upgrades, replace only DSTCamp/DSTCamp.exe. Never delete or replace Data.
+          '@ | Set-Content "$root/使用说明.txt" -Encoding UTF8
+          Compress-Archive -Path "$root/*" -DestinationPath "DSTCamp-USB-Portable-2.3.0.zip" -Force
+      - name: Upload portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSTCamp-USB-Portable-2.3.0-Windows-x64
+          path: DSTCamp-USB-Portable-2.3.0.zip
+          if-no-files-found: error
+          retention-days: 30
