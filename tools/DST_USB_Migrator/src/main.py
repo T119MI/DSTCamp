@@ -79,7 +79,7 @@ class Migrator(tk.Tk):
         self.root_var = tk.StringVar(value=str(DEFAULT_ROOT))
         self.app_var = tk.StringVar(value=str(APPDATA))
         self.client_var = tk.StringVar(value=str(CLIENT))
-        self.server_var = tk.StringVar()
+        self.server_var = tk.StringVar(value=str(CLIENT_ROOT))
         self.program_var = tk.StringVar()
         self.busy = False
         self.build()
@@ -94,7 +94,7 @@ class Migrator(tk.Tk):
         self.pathrow("U盘目标根目录", self.root_var, self.pick_root)
         self.pathrow("DSTCamp配置目录", self.app_var, self.pick_app)
         self.pathrow("游戏本地存档目录", self.client_var, self.pick_client)
-        self.pathrow("服务器存档目录（可选）", self.server_var, self.pick_server)
+        self.pathrow("服务器存档根目录（自动识别 Cluster_*）", self.server_var, self.pick_server)
         self.filepathrow("DSTCamp.exe（可选）", self.program_var, self.pick_program)
         bar = ttk.Frame(self); bar.pack(fill="x", **pad)
         ttk.Button(bar, text="扫描目录", command=self.scan).pack(side="left", padx=4)
@@ -169,8 +169,6 @@ class Migrator(tk.Tk):
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             jobs = [("DSTCamp_Data", Path(self.app_var.get())),
                     ("ClientSaves", Path(self.client_var.get()))]
-            if self.server_var.get().strip():
-                jobs.append(("ServerSaves", Path(self.server_var.get())))
             for name, src in jobs:
                 if not src.is_dir():
                     self.say(f"跳过：源目录不存在 {src}"); continue
@@ -178,6 +176,23 @@ class Migrator(tk.Tk):
                 if dst.exists(): dst = root / f"{name}_{stamp}"
                 self.say(f"开始复制：{src} -> {dst}")
                 copy_verified(src, dst, self.say)
+            # Copy only Cluster_<number> world folders from the server save root.
+            if self.server_var.get().strip():
+                server_root = Path(self.server_var.get())
+                if not server_root.is_dir():
+                    raise RuntimeError(f"服务器存档根目录不存在：{server_root}")
+                clusters = [x for x in server_root.iterdir() if x.is_dir() and re.fullmatch(r"Cluster_\\d+", x.name)]
+                clusters.sort(key=lambda x: int(x.name.split("_", 1)[1]))
+                if not clusters:
+                    raise RuntimeError(f"没有找到 Cluster_数字 世界目录：{server_root}。请检查服务器存档根目录。")
+                server_dst = root / "ServerSaves"
+                server_dst.mkdir(parents=True, exist_ok=True)
+                for cluster in clusters:
+                    target = server_dst / cluster.name
+                    if target.exists(): target = server_dst / f"{cluster.name}_{stamp}"
+                    self.say(f"开始复制世界：{cluster} -> {target}")
+                    copy_verified(cluster, target, self.say)
+                self.say(f"服务器世界复制完成：共 {len(clusters)} 个 Cluster_数字 目录。")
             if self.program_var.get().strip():
                 exe = Path(self.program_var.get())
                 if not exe.is_file() or exe.name.lower() != "dstcamp.exe":
