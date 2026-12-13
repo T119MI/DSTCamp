@@ -222,7 +222,7 @@ class App(tk.Tk):
             total=0
             for label,src,dst in jobs:
                 if label.startswith("Klei"):
-                    n=sum(1 for p in src.iterdir() if p.is_dir() and re.fullmatch(r"Cluster_\\d+",p.name))
+                    n=sum(1 for p in src.iterdir() if p.is_dir() and re.fullmatch(r"Cluster_\d+",p.name))
                     self.say(f"服务器世界扫描：找到 {n} 个 Cluster_数字。")
                 self.say(f"开始复制：{label}")
                 total+=copy_tree(src,dst,policy,self.say)
@@ -231,7 +231,7 @@ class App(tk.Tk):
                 "dstcamp_data":str(data/"DSTCamp"),"klei":str(data/"Klei"/"DoNotStarveTogether"),
                 "workshop":str(data/"Workshop"/APPID),"policy":policy}
             save_json(root/"portable_manifest.json",manifest)
-            bat = "\\r\\n".join([
+            bat = "\r\n".join([
                 "@echo off",
                 'set "ROOT=%~dp0"',
                 'set "GAME=%ROOT%Programs\\\\Don\\'t Starve Together\\\\bin64\\\\dontstarve_steam_x64.exe"',
@@ -239,7 +239,7 @@ class App(tk.Tk):
                 'start "" "steam://open/main"',
                 "timeout /t 8 /nobreak >nul",
                 'start "" "%GAME%"'
-            ]) + "\\r\\n"
+            ]) + "\r\n"
             (root/"启动饥荒（先登录Steam）.bat").write_text(bat,encoding="utf-8")
             self.say(f"迁移完成：共复制并校验 {total} 个文件。")
             self.say("Klei目录保留所有Cluster_数字和client_save；Workshop与游戏本地mods均单独纳入。")
