@@ -271,7 +271,9 @@ def set_dedicated_server_extra_args(value: str) -> None:
 
 
 def get_klei_root_override() -> Path | None:
-    """用户手动指定的 Steam 版存档根目录（替代自动找到的 文档/Klei/DoNotStarveTogether），未设置返回 None。"""
+    """用户手动指定的存档根目录；便携模式强制使用U盘内的Klei数据。"""
+    if portable_mode_enabled():
+        return get_settings_dir().parent / "Klei" / "DoNotStarveTogether"
     raw = load_settings().get(_KEY_KLEI_ROOT_PATH)
     return Path(raw) if raw else None
 
