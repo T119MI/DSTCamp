@@ -3,6 +3,7 @@ setlocal
 chcp 65001 >nul
 
 rem Portable root is the directory containing this launcher; no fixed drive letter.
+rem Keep all mutable application and Klei data under the USB Data directory.
 for %%I in ("%~dp0.") do set "PORTABLE_ROOT=%%~fI"
 set "DSTCAMP_PORTABLE=1"
 set "DSTCAMP_PORTABLE_HOME=%PORTABLE_ROOT%\Data"
