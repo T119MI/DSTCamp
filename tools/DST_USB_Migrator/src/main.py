@@ -217,7 +217,7 @@ class App(tk.Tk):
                 "dstcamp_data":str(data/"DSTCamp"),"klei":str(data/"Klei"/"DoNotStarveTogether"),
                 "workshop":str(data/"Workshop"/APPID),"policy":policy}
             save_json(root/"portable_manifest.json",manifest)
-            bat='@echo off\r\nset "ROOT=%~dp0"\r\nset "GAME=%ROOT%Programs\\Don''t Starve Together\\bin64\\dontstarve_steam_x64.exe"\r\nif not exist "%GAME%" echo 未找到游戏文件，请先复制游戏本体。 & pause & exit /b 1\r\nstart "" "steam://run/322330"\r\ntimeout /t 8 /nobreak >nul\r\nstart "" "%GAME%"\r\n'
+            bat='@echo off\r\nset "ROOT=%~dp0"\r\nset "GAME=%ROOT%Programs\\Don\\'t Starve Together\\bin64\\dontstarve_steam_x64.exe"\r\nif not exist "%GAME%" echo 未找到游戏文件，请先复制游戏本体。 & pause & exit /b 1\r\nstart "" "steam://run/322330"\r\ntimeout /t 8 /nobreak >nul\r\nstart "" "%GAME%"\r\n'
             (root/"启动饥荒（先登录Steam）.bat").write_text(bat,encoding="utf-8")
             self.say(f"迁移完成：共复制并校验 {total} 个文件。")
             self.say("游戏本体和Workshop已分开存放；Klei目录保留所有Cluster_数字和client_save内容。")
@@ -278,7 +278,7 @@ class App(tk.Tk):
         except Exception as e:messagebox.showerror("无法启动",str(e));return
         exe=Path(m["game"])/"bin64"/"dontstarve_steam_x64.exe"
         if not exe.is_file():messagebox.showerror("无法启动",f"找不到：{exe}");return
-        try:os.startfile("steam://run/322330")
+        try:os.startfile("steam://open/main")
         except OSError:pass
         self.after(8000,lambda:subprocess.Popen([str(exe)],cwd=str(exe.parent)))
     def launch_dstcamp(self):
