@@ -31,10 +31,11 @@ def test_portable_mode_discovers_server_and_local_saves_from_usb() -> None:
         (local_cluster.parent / "client_save").mkdir()
         (local_cluster.parent / "client_save" / "cached_userid").write_text("123456789", encoding="utf-8")
 
-        with patch.dict(os.environ, {
-            "DSTCAMP_PORTABLE": "1",
-            "DSTCAMP_PORTABLE_HOME": str(data_root),
-        }):
+        # Isolate the path contract from the Windows test harness environment.
+        # The launcher sets PORTABLE_HOME to Data; settings live in Data/DSTCamp,
+        # while Klei must be a sibling at Data/Klei.
+        with patch("dstools.shared.app_settings.portable_mode_enabled", return_value=True), \
+             patch("dstools.shared.app_settings.get_settings_dir", return_value=data_root / "DSTCamp"):
             assert get_klei_root_override() == klei_root
 
         with patch.dict(os.environ, {
