@@ -20,6 +20,10 @@ try {
         throw ("找不到 U 盘内的 DSTCamp 文件夹：" + $targetDir + $nl + "请先把便携版解压到 U 盘根目录。")
     }
 
+    if (Get-Process -Name "DSTCamp" -ErrorAction SilentlyContinue) {
+        throw "请先完全退出 DSTCamp，再运行更新工具。当前程序仍在运行。"
+    }
+
     $dialog = New-Object System.Windows.Forms.OpenFileDialog
     $dialog.Title = "选择 DSTCamp 官方新版 EXE 或 ZIP"
     $dialog.Filter = "DSTCamp 更新包 (*.exe;*.zip)|*.exe;*.zip|可执行文件 (*.exe)|*.exe|压缩包 (*.zip)|*.zip|所有文件 (*.*)|*.*"
