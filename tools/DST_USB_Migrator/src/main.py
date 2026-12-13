@@ -234,7 +234,7 @@ class App(tk.Tk):
         if not messagebox.askyesno("启用本机U盘数据","会把本机Klei用户数据和DSTCamp配置目录改为指向U盘；原目录改名备份。以后拔掉U盘前必须退出相关程序。继续？"):return
         def work():
             m=self.get_manifest();root=Path(self.rootv.get());records=[]
-            pairs=[(KLEI,Path(m["klei"])),(APPDATA,Path(m["dstcamp_data"]))]
+            pairs=[(Path(self.kleiv.get()),Path(m["klei"])),(Path(self.appv.get()),Path(m["dstcamp_data"]))]
             for src,dst in pairs:
                 if dst.is_dir():
                     item=link_dir(src,dst)
