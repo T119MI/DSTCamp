@@ -26,6 +26,9 @@ jobs:
       - name: Compile portable-mode source
         run: python -m compileall -q dstools scripts
       - name: Build DSTCamp executable
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
         run: python scripts/build_exe.py --unsigned --skip-world-audit
       - name: Package USB portable layout
         shell: pwsh
