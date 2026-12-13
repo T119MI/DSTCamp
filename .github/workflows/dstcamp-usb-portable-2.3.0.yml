@@ -32,8 +32,10 @@ jobs:
         run: |
           $tokens = $null
           $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("scripts/update_usb_portable.ps1", [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
+          foreach ($script in @("scripts/update_usb_portable.ps1", "scripts/migrate_usb_portable.ps1")) {
+            [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { Write-Host "Syntax errors in $script"; $errors | Format-List; exit 1 }
+          }
       - name: Verify USB portable save discovery (must pass)
         env:
           PYTHONUTF8: "1"
@@ -62,6 +64,7 @@ jobs:
           Copy-Item $exe "$root/DSTCamp/DSTCamp.exe"
           Copy-Item "启动DSTCamp便携版.bat" "$root/启动DSTCamp便携版.bat"
           Copy-Item "scripts/update_usb_portable.ps1" "$root/更新DSTCamp便携版.ps1"
+          Copy-Item "scripts/migrate_usb_portable.ps1" "$root/首次迁移数据到U盘.ps1"
           @'
           DSTCamp 2.3.0 USB portable package
 
@@ -70,6 +73,7 @@ jobs:
           Klei local and server saves are stored under Data/Klei/DoNotStarveTogether.
           Steam is intentionally not included; each computer must have its own Steam/game installation.
 
+          First migration: close DSTCamp and the game, then run 首次迁移数据到U盘.ps1. It copies %APPDATA%/DSTCamp and Documents/Klei/DoNotStarveTogether to Data. Existing USB files are backed up or preserved according to the prompt. Source data on the PC is never deleted.
           For upgrades, run 更新DSTCamp便携版.ps1 and choose the official EXE or ZIP. It backs up DSTCamp and never modifies Data.
           '@ | Set-Content "$root/使用说明.txt" -Encoding UTF8
           Compress-Archive -Path "$root/*" -DestinationPath "DSTCamp-USB-Portable-2.3.0.zip" -Force
