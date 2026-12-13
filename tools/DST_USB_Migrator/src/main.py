@@ -9,8 +9,22 @@ from tkinter import ttk, filedialog, messagebox
 
 APPID = "322330"
 DEFAULT = Path(r"D:\DST_Portable")
-KLEI = Path.home() / "Documents" / "Klei" / "DoNotStarveTogether"
-APPDATA = Path(os.environ.get("APPDATA", "")) / "DSTCamp"
+def get_documents_dir():
+    """与 DSTCamp 一样，读取 Windows“文档”特殊文件夹注册表，兼容重定向/OneDrive/其他盘。"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+            value, _ = winreg.QueryValueEx(key, "Personal")
+        path = Path(os.path.expandvars(value))
+        if path.is_dir():
+            return path
+    except (OSError, ImportError):
+        pass
+    return Path.home() / "Documents"
+
+KLEI = get_documents_dir() / "Klei" / "DoNotStarveTogether"
+APPDATA = Path(os.environ.get("APPDATA", str(Path.home() / "AppData/Roaming"))) / "DSTCamp"
 STAMP = datetime.now().strftime("%Y%m%d_%H%M%S")
 
 def digest(p):
@@ -26,38 +40,75 @@ def walk_files(root):
             p=Path(base)/name
             if not p.is_symlink(): yield p
 
+def steam_root_from_registry():
+    """复用 DSTCamp 的发现顺序：HKCU SteamPath，而不是猜 Program Files。"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            value, _ = winreg.QueryValueEx(key, "SteamPath")
+        p=Path(value)
+        return p if p.is_dir() else None
+    except (OSError, ImportError):
+        return None
+
 def steam_libraries():
-    roots=[]
-    for env in ("PROGRAMFILES(X86)","PROGRAMFILES"):
-        v=os.environ.get(env)
-        if v:
-            p=Path(v)/"Steam"
-            if p.is_dir(): roots.append(p)
-    libs=[]
-    for root in roots:
-        vdf=root/"steamapps"/"libraryfolders.vdf"
-        if vdf.is_file():
-            try:
-                for s in re.findall(r'"path"\s*"([^"]+)"',vdf.read_text(encoding="utf-8",errors="ignore")):
-                    libs.append(Path(s.replace("\\\\","\\")))
-            except OSError: pass
-        libs.append(root)
-    out=[];seen=set()
-    for p in libs:
-        k=str(p).lower()
-        if k not in seen and p.is_dir(): seen.add(k);out.append(p)
-    return out
+    """解析 Steam 根目录的 libraryfolders.vdf，拿到全部库；兼容 C:\\storygames\\8007 这类自定义库。"""
+    root=steam_root_from_registry()
+    if root is None:
+        # 只在注册表不可用时做有限兜底；不把 Program Files 当作唯一位置。
+        candidates=[]
+        for env in ("PROGRAMFILES(X86)","PROGRAMFILES","LOCALAPPDATA"):
+            v=os.environ.get(env)
+            if v:
+                candidates.extend([Path(v)/"Steam",Path(v)/"Programs"/"Steam"])
+        root=next((p for p in candidates if p.is_dir()),None)
+    if root is None:return []
+    vdf=root/"steamapps"/"libraryfolders.vdf"
+    libraries=[]
+    if vdf.is_file():
+        try:
+            raw=vdf.read_text(encoding="utf-8",errors="replace")
+            for value in re.findall(r'"path"\s*"([^"]+)"',raw):
+                p=Path(value.replace("\\\\","\\"))
+                if p.is_dir():libraries.append(p)
+        except OSError:pass
+    libraries.insert(0,root)
+    result=[];seen=set()
+    for p in libraries:
+        key=str(p).casefold()
+        if key not in seen:
+            seen.add(key);result.append(p)
+    return result
+
+def valid_cluster(path):
+    """按 DSTCamp 规则：cluster.ini 存在，且至少有一个带 server.ini 的 shard。"""
+    if not path.is_dir() or not (path/"cluster.ini").is_file():return False
+    try:return any(p.is_dir() and (p/"server.ini").is_file() for p in path.iterdir())
+    except OSError:return False
 
 def detect():
-    d={"game":"","workshop":"","dstcamp":"","steam":[],"clusters":[]}
+    d={"game":"","workshop":"","dstcamp_data":str(APPDATA),"steam":[],"clusters":[],"client_accounts":[]}
     for lib in steam_libraries():
         d["steam"].append(str(lib))
-        game=lib/"steamapps"/"common"/"Don't Starve Together"
-        workshop=lib/"steamapps"/"workshop"/"content"/APPID
-        if game.is_dir() and not d["game"]: d["game"]=str(game)
-        if workshop.is_dir() and not d["workshop"]: d["workshop"]=str(workshop)
+        apps=lib/"steamapps"
+        game=apps/"common"/"Don't Starve Together"
+        manifest=apps/"appmanifest_322330.acf"
+        workshop=apps/"workshop"/"content"/APPID
+        # 游戏目录以真实目录/启动文件为准；ACF 仅作附加证据，不能因清单暂时缺失就误判目录无效。
+        exe=game/"bin64"/"dontstarve_steam_x64.exe"
+        if game.is_dir() and (exe.is_file() or (game/"bin"/"dontstarve_steam.exe").is_file()) and not d["game"]:
+            d["game"]=str(game)
+        if workshop.is_dir() and not d["workshop"]:
+            d["workshop"]=str(workshop)
     if KLEI.is_dir():
-        d["clusters"]=[str(p) for p in KLEI.iterdir() if p.is_dir() and re.fullmatch(r"Cluster_\d+",p.name)]
+        try:
+            for p in sorted(KLEI.iterdir()):
+                if valid_cluster(p):d["clusters"].append(str(p))
+                elif p.is_dir() and p.name.isdigit() and not (p/"modinfo.lua").exists():
+                    # DSTCamp 将用户账号目录下的 Cluster 识别为客户端本地存档；
+                    # 整个账号目录同时包含 client_save/mod_config_data，必须整体迁移。
+                    d["client_accounts"].append(str(p))
+        except OSError:pass
     return d
 
 def copy_tree(src,dst,policy,log):
@@ -176,7 +227,8 @@ class App(tk.Tk):
         for k,v in d.items(): self.say(f"扫描 {k}: {v}")
         if d["game"]:self.gamev.set(d["game"])
         if d["workshop"]:self.workv.set(d["workshop"])
-        if d["clusters"]:self.say(f"已识别 {len(d['clusters'])} 个 Cluster_数字 世界。")
+        if d["clusters"]:self.say(f"按 DSTCamp 规则识别 {len(d['clusters'])} 个有效服务器存档（cluster.ini + shard/server.ini）。")
+        if d.get("client_accounts"):self.say(f"识别 {len(d['client_accounts'])} 个客户端账号目录（将连同 client_save/mod_config_data 一起迁移）。")
         if not d["game"]:self.say("未找到游戏本体，请浏览选择 SteamLibrary/steamapps/common/Don't Starve Together。")
         if not d["workshop"]:self.say("未找到创意工坊目录；没有订阅MOD时可忽略。")
 
