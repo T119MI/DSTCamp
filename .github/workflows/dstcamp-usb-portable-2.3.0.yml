@@ -34,6 +34,11 @@ jobs:
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile("scripts/update_usb_portable.ps1", [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
+      - name: Verify USB portable save discovery (must pass)
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: python tests/test_portable_mode.py
       - name: Run test suite (known Windows ktech runtime test may fail on hosted runner)
         continue-on-error: true
         env:
