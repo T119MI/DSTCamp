@@ -13,6 +13,7 @@ from _harness import run  # noqa: E402
 
 from dstools.models import SaveSource
 from dstools.shared.discovery import discover_environment
+from dstools.shared.app_settings import get_klei_root_override
 
 
 def test_portable_mode_discovers_server_and_local_saves_from_usb() -> None:
@@ -33,7 +34,13 @@ def test_portable_mode_discovers_server_and_local_saves_from_usb() -> None:
         with patch.dict(os.environ, {
             "DSTCAMP_PORTABLE": "1",
             "DSTCAMP_PORTABLE_HOME": str(data_root),
-        }), patch("dstools.shared.discovery.read_steam_login_users", return_value=[]), \
+        }):
+            assert get_klei_root_override() == klei_root
+
+        with patch.dict(os.environ, {
+            "DSTCAMP_PORTABLE": "1",
+            "DSTCAMP_PORTABLE_HOME": str(data_root),
+        }), patch("dstools.shared.discovery.get_klei_root_override", return_value=klei_root), \
              patch("dstools.shared.discovery.read_active_steam_account", return_value=""), \
              patch("dstools.shared.discovery.get_selected_account", return_value=("", "")):
             env = discover_environment()
