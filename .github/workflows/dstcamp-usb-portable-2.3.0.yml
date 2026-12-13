@@ -8,6 +8,7 @@ on:
       - "pyproject.toml"
       - "icons/**"
       - "tools/**"
+      - "tests/**"
       - "启动DSTCamp便携版.bat"
       - ".github/workflows/dstcamp-usb-portable-2.3.0.yml"
   workflow_dispatch:
