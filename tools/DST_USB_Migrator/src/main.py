@@ -78,6 +78,7 @@ class Migrator(tk.Tk):
         self.app_var = tk.StringVar(value=str(APPDATA))
         self.client_var = tk.StringVar(value=str(CLIENT))
         self.server_var = tk.StringVar()
+        self.program_var = tk.StringVar()
         self.busy = False
         self.build()
         self.say("第一版：安全复制 + SHA-256 校验 + 可选目录联接。不会删除原始数据。")
@@ -92,6 +93,7 @@ class Migrator(tk.Tk):
         self.pathrow("DSTCamp配置目录", self.app_var, self.pick_app)
         self.pathrow("游戏本地存档目录", self.client_var, self.pick_client)
         self.pathrow("服务器存档目录（可选）", self.server_var, self.pick_server)
+        self.filepathrow("DSTCamp.exe（可选）", self.program_var, self.pick_program)
         bar = ttk.Frame(self); bar.pack(fill="x", **pad)
         ttk.Button(bar, text="扫描目录", command=self.scan).pack(side="left", padx=4)
         ttk.Button(bar, text="复制并校验到U盘", command=self.copy).pack(side="left", padx=4)
@@ -123,6 +125,14 @@ class Migrator(tk.Tk):
     def pick_server(self):
         p = filedialog.askdirectory()
         if p: self.server_var.set(p)
+    def filepathrow(self, label, var, cmd):
+        row = ttk.Frame(self); row.pack(fill="x", padx=10, pady=3)
+        ttk.Label(row, text=label, width=23).pack(side="left")
+        ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True, padx=5)
+        ttk.Button(row, text="选择EXE…", command=cmd).pack(side="left")
+    def pick_program(self):
+        p = filedialog.askopenfilename(filetypes=[("Windows 程序", "*.exe"), ("所有文件", "*.*")])
+        if p: self.program_var.set(p)
 
     def scan(self):
         for label, raw in (("U盘", self.root_var.get()), ("DSTCamp", self.app_var.get()),
@@ -166,6 +176,19 @@ class Migrator(tk.Tk):
                 if dst.exists(): dst = root / f"{name}_{stamp}"
                 self.say(f"开始复制：{src} -> {dst}")
                 copy_verified(src, dst, self.say)
+            if self.program_var.get().strip():
+                exe = Path(self.program_var.get())
+                if not exe.is_file() or exe.name.lower() != "dstcamp.exe":
+                    raise RuntimeError("所选程序必须是 DSTCamp.exe 文件。")
+                app_dir = root / "DSTCamp"
+                app_dir.mkdir(exist_ok=True)
+                exe_target = app_dir / "DSTCamp.exe"
+                if exe_target.exists():
+                    raise RuntimeError(f"目标程序已存在，为避免覆盖已停止：{exe_target}")
+                shutil.copy2(exe, exe_target)
+                if file_hash(exe) != file_hash(exe_target):
+                    raise RuntimeError("DSTCamp.exe 复制后的 SHA-256 校验失败")
+                self.say(f"DSTCamp.exe 已复制并校验：{exe_target}")
             self.say("复制任务完成。源目录未删除、未改名。")
             self.after(0, lambda: messagebox.showinfo("完成", "复制和 SHA-256 校验已完成。请查看日志。"))
         self.run_bg(work)
