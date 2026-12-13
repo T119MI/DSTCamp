@@ -1,22 +1,58 @@
-# DSTCamp U盘迁移助手（第一版）
+# DSTCamp U盘便携环境管理器（第二版）
 
-适用 Windows 10/11 与 DSTCamp 2.2.0。默认目标目录：D:\DST_Portable。
+目标：把当前 Windows 电脑上的饥荒联机版游戏文件、DSTCamp 程序与配置、Klei 用户数据（含所有 `Cluster_数字`、`client_save`、客户端 Mod 配置）、Steam 创意工坊 Mod 和游戏自带 `mods` 目录收集到 U 盘。原始文件不会因复制而删除。
 
-## 构建与下载
-源码提交后，GitHub Actions 会在 Windows Runner 编译独立 EXE。进入仓库 Actions，打开 Build DST USB Migrator，下载名为 DST_USB_Migrator-Windows-x64 的 artifact ZIP，解压后运行 EXE。
+## 构建
 
-## 使用顺序
-1. 停止所有 DSTCamp 世界，并退出 DSTCamp、Steam 和饥荒。
-2. 插入 U盘，确认盘符为 D:。
-3. 启动工具，核对路径。DSTCamp 数据默认 %APPDATA%\DSTCamp；客户端存档默认 %USERPROFILE%\Documents\Klei\DoNotStarveTogether。如果 Documents 被 OneDrive 重定向，请用浏览按钮选择真实目录。
-4. 如果知道 DSTCamp 当前服务器存档目录，在服务器存档目录中选择它；不知道时先留空，之后在 DSTCamp 设置中查看。
-5. 点击复制并校验到U盘。程序对复制文件执行 SHA-256 校验，原始目录不会被删除或改名。
-6. 副本校验成功后，如确实需要让程序从 U盘读取 DSTCamp 配置或客户端存档，可分别点击建立联接。程序会把原目录改名为带时间戳的备份，再建立 Windows 目录联接。
-7. 服务器存档路径需要在 DSTCamp 自身的“设置 → 服务器存档目录…”中手动改为 U盘中的 ServerSaves（前提是复制时选择了服务器源目录）。
+向 `feature/dst-usb-migrator` 分支推送本目录文件后，GitHub Actions 会用 Windows Runner 和 PyInstaller 构建独立 EXE。进入仓库 Actions，打开 Build DST USB Migrator，下载 `DST_USB_Migrator-Windows-x64` artifact ZIP。
 
-## 安全说明
-- 第一版不会自动删除源数据，也不会自动改写 DSTCamp 私有配置格式。
-- 目录联接依赖 U盘盘符和路径稳定；拔掉 U盘后对应目录将不可用。
-- 若要恢复：关闭相关程序，把当前联接路径删除（仅删除联接本身，不要递归删除目标数据），再把带时间戳的 _before_USB_ 原目录改回原名。
-- 请在另一块硬盘或云端额外保留备份。U盘损坏可能导致迁移副本丢失。
-- security 目录可能包含令牌和密钥，不要公开分享 U盘内容。
+## 第一次迁移（当前电脑）
+
+1. 先停止所有 DSTCamp 服务器，退出 DSTCamp、Steam 和饥荒。
+2. 插入 U 盘，打开管理器。默认目标为 `D:\DST_Portable`。
+3. 点击“重新扫描”。程序会尝试自动找到 Steam 游戏本体、Workshop 目录、Klei 用户数据中的 `Cluster_数字` 世界目录，以及 DSTCamp 的 `%APPDATA%\DSTCamp` 配置。
+4. 在“DSTCamp完整程序目录”选择 DSTCamp.exe 所在的整个程序文件夹（不是只选 exe 文件）。若 Documents 被 OneDrive 重定向，请把“Klei用户数据根目录”改为真实的 `Klei\DoNotStarveTogether` 文件夹。
+5. 点击“复制全部并校验”。遇到同名文件时，可选择：
+   - 覆盖 U 盘文件；
+   - 保留 U 盘旧文件并重命名为 `.before_replace_时间`，再复制新文件；
+   - 跳过冲突文件。
+   不存在的可选目录会跳过并写入日志。复制后的文件逐个执行 SHA-256 校验。
+6. 点击“检查便携环境”，确认游戏启动文件、DSTCamp、Klei 数据和 Workshop 目录状态。
+
+## 在另一台 Windows 电脑使用
+
+1. 目标电脑需要安装 Steam，并登录拥有《饥荒联机版》授权的账号。驱动、系统运行库和 Steam 客户端仍由目标电脑提供；本工具不会复制 Steam 登录凭据。
+2. 插入 U 盘，运行 U 盘根目录的管理器，确认路径指向当前 U 盘。
+3. 点击“检查便携环境”，再点击“本机启用U盘数据”。此操作会把该电脑的 Klei 用户数据目录和 DSTCamp 配置目录改为指向 U 盘，并把原目录改名备份。完成后从管理器启动游戏或 DSTCamp。
+4. 游戏启动会先打开 Steam 客户端，再启动 U 盘中的游戏可执行文件。若 Steam/游戏校验拒绝启动，需在目标电脑 Steam 中安装或验证游戏一次；不同电脑的运行环境不能保证完全免安装。
+5. 拔 U 盘前必须退出游戏、服务器和 DSTCamp。不要在程序运行时拔盘。
+
+## 恢复
+
+在建立过本机目录联接的电脑上，插入同一 U 盘，运行管理器并点击“恢复本机原目录”。程序会核对联接目标，只解除本工具创建的联接，再恢复时间戳备份。若备份不存在或联接目标不匹配，会停止操作并保留记录。
+
+## 目录结构
+
+```
+DST_Portable/
+  Programs/
+    Don't Starve Together/   # 从 Steam 安装目录复制的游戏本体（含游戏 mods）
+    DSTCamp/                 # DSTCamp 完整程序目录
+  Data/
+    DSTCamp/                 # %APPDATA%\DSTCamp
+    Klei/DoNotStarveTogether/# Cluster_数字、client_save、客户端 Mod 配置等
+    Workshop/322330/         # Steam 创意工坊 Mod
+  portable_manifest.json
+  host_links.json            # 每台电脑单独生成的联接/恢复记录
+  启动饥荒（先登录Steam）.bat
+```
+
+## 重要限制与安全
+
+- 这是“便携数据 + 本机路径接入”方案，不是免 Steam 的绿色版。Steam 客户端、游戏授权、Windows 系统组件和显卡驱动仍依赖目标电脑。
+- 第一次在新电脑上使用，必须运行管理器并点击“本机启用U盘数据”；只插盘不执行此步骤，游戏可能仍读取新电脑自己的 Documents/AppData。
+- 目前不会自动迁移 Steam 登录状态、云存档授权、注册表、驱动或所有 Steam 库元数据。
+- Workshop 内容复制到 U 盘，但 Steam 订阅状态仍属于 Steam 账号；目标机若需要更新 Mod，应使用同一账号并让 Steam 更新/下载。
+- `security` 等配置可能含服务器令牌或密钥。不要把 U 盘内容或配置目录公开分享。
+- U 盘损坏会同时影响便携数据，请另做一份离线备份。建议使用高速 USB 3.x SSD/U盘；游戏运行时不要拔出。
+- 该版本需在真实 Windows 电脑上做首次端到端测试；构建成功不等于已验证所有硬件和 Steam 环境。
