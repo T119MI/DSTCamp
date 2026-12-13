@@ -3,6 +3,7 @@
 import json
 import os
 import time
+import sys
 from pathlib import Path
 
 _SETTINGS_FILE = "settings.json"
@@ -87,8 +88,22 @@ _KEY_PUBLIC_CONNECT_HOST = "public_connect_host"  # 公网直连代码用的自�
 _KEY_SHOW_PUBLIC_CONNECT = "show_public_connect"  # 本机开服时是否显示公网直连代码，默认不显示
 
 
+def portable_mode_enabled() -> bool:
+    """便携模式由U盘启动器显式开启，避免普通安装版意外改变数据位置。"""
+    return os.environ.get("DSTCAMP_PORTABLE", "").strip().lower() in {"1", "true", "yes"}
+
+
 def get_settings_dir() -> Path:
-    """返回设置文件所在目录：优先 %APPDATA%/DSTCamp，取不到则退回 ~/.dstcamp。"""
+    """返回设置与运行数据目录。便携模式下优先使用启动器指定的U盘目录。"""
+    if portable_mode_enabled():
+        configured = os.environ.get("DSTCAMP_PORTABLE_HOME", "").strip()
+        if configured:
+            return Path(configured).expanduser().resolve() / "DSTCamp"
+        if getattr(sys, "frozen", False):
+            base = Path(sys.executable).resolve().parent
+        else:
+            base = Path(__file__).resolve().parents[2]
+        return base / "Data" / "DSTCamp"
     appdata = os.environ.get("APPDATA")
     if appdata:
         return Path(appdata) / "DSTCamp"
@@ -552,7 +567,9 @@ def get_cache_use_exe_dir() -> bool:
 
 
 def get_cache_dir_override() -> Path | None:
-    """返回用户明确选择的缓存目录；未设置时由资源路径模块决定默认值。"""
+    """返回用户明确选择的缓存目录；便携模式强制缓存跟随U盘数据目录。"""
+    if portable_mode_enabled():
+        return None
     raw = load_settings().get(_KEY_CACHE_DIR)
     return Path(raw) if isinstance(raw, str) and raw.strip() else None
 
