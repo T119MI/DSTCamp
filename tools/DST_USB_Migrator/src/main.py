@@ -147,12 +147,13 @@ class Migrator(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def copy(self):
+        if not messagebox.askyesno("确认", "请确认 DSTCamp、Steam、饥荒和服务器均已退出。继续复制？"):
+            return
         def work():
             root = Path(self.root_var.get())
-            if not root.is_dir() or root.drive.upper() != "D:":
+            if root.drive.upper() != "D:" or not Path("D:\\\\").exists():
                 raise RuntimeError("请确认 U盘已连接且目标目录位于 D: 盘。")
-            if not messagebox.askyesno("确认", "请确认 DSTCamp、Steam、饥荒和服务器均已退出。继续复制？"):
-                return
+            root.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             jobs = [("DSTCamp_Data", Path(self.app_var.get())),
                     ("ClientSaves", Path(self.client_var.get()))]
