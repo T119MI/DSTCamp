@@ -1,0 +1,31 @@
+name: Build DST USB Migrator
+on:
+  push:
+    branches: [feature/dst-usb-migrator]
+    paths:
+      - "tools/DST_USB_Migrator/**"
+      - ".github/workflows/dst-usb-migrator.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pyinstaller
+      - name: Syntax check
+        run: python -m py_compile tools/DST_USB_Migrator/src/main.py
+      - name: Build standalone EXE
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name DST_USB_Migrator tools/DST_USB_Migrator/src/main.py
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DST_USB_Migrator-Windows-x64
+          path: dist/DST_USB_Migrator.exe
+          if-no-files-found: error
+          retention-days: 30
