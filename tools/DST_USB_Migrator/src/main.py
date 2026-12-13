@@ -234,7 +234,7 @@ class App(tk.Tk):
             bat = "\r\n".join([
                 "@echo off",
                 'set "ROOT=%~dp0"',
-                'set "GAME=%ROOT%Programs\\\\Don\\'t Starve Together\\\\bin64\\\\dontstarve_steam_x64.exe"',
+                'set "GAME=%ROOT%Programs\\\\Don\'t Starve Together\\\\bin64\\\\dontstarve_steam_x64.exe"',
                 'if not exist "%GAME%" echo 未找到游戏文件，请先复制游戏本体。 & pause & exit /b 1',
                 'start "" "steam://open/main"',
                 "timeout /t 8 /nobreak >nul",
