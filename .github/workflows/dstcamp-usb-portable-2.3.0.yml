@@ -27,6 +27,13 @@ jobs:
         run: python -m pip install -e ".[build]"
       - name: Compile portable-mode source
         run: python -m compileall -q dstools scripts
+      - name: Validate USB updater PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("scripts/update_usb_portable.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
       - name: Run test suite (known Windows ktech runtime test may fail on hosted runner)
         continue-on-error: true
         env:
