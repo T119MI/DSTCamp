@@ -23,7 +23,7 @@
 
 1. 目标电脑需要安装 Steam，并登录拥有《饥荒联机版》授权的账号。驱动、系统运行库和 Steam 客户端仍由目标电脑提供；本工具不会复制 Steam 登录凭据。
 2. 插入 U 盘，运行 U 盘根目录的管理器，确认路径指向当前 U 盘。
-3. 点击“检查便携环境”，再点击“本机启用U盘数据”。此操作会把该电脑的 Klei 用户数据目录和 DSTCamp 配置目录改为指向 U 盘，并把原目录改名备份。完成后从管理器启动游戏或 DSTCamp。
+3. 点击“检查便携环境”，再点击“本机启用U盘数据”。此操作会把该电脑的 Klei 用户数据目录、DSTCamp 配置目录，以及检测到的 Steam Workshop 内容目录改为指向 U 盘，并把原目录改名备份。完成后从管理器启动游戏或 DSTCamp。
 4. 游戏启动会先打开 Steam 客户端，再启动 U 盘中的游戏可执行文件。若 Steam/游戏校验拒绝启动，需在目标电脑 Steam 中安装或验证游戏一次；不同电脑的运行环境不能保证完全免安装。
 5. 拔 U 盘前必须退出游戏、服务器和 DSTCamp。不要在程序运行时拔盘。
 
@@ -43,14 +43,14 @@ DST_Portable/
     Klei/DoNotStarveTogether/# Cluster_数字、client_save、客户端 Mod 配置等
     Workshop/322330/         # Steam 创意工坊 Mod
   portable_manifest.json
-  host_links.json            # 每台电脑单独生成的联接/恢复记录
+  host_links.json            # 每台电脑单独生成的 Klei/DSTCamp/Workshop 联接恢复记录
   启动饥荒（先登录Steam）.bat
 ```
 
 ## 重要限制与安全
 
 - 这是“便携数据 + 本机路径接入”方案，不是免 Steam 的绿色版。Steam 客户端、游戏授权、Windows 系统组件和显卡驱动仍依赖目标电脑。
-- 第一次在新电脑上使用，必须运行管理器并点击“本机启用U盘数据”；只插盘不执行此步骤，游戏可能仍读取新电脑自己的 Documents/AppData。
+- 第一次在新电脑上使用，必须运行管理器并点击“本机启用U盘数据”；程序会为 Klei、DSTCamp 配置及识别到的 Steam Workshop 路径建立可恢复的目录联接；只插盘不执行此步骤，游戏可能仍读取新电脑自己的 Documents/AppData。
 - 目前不会自动迁移 Steam 登录状态、云存档授权、注册表、驱动或所有 Steam 库元数据。
 - Workshop 内容复制到 U 盘，但 Steam 订阅状态仍属于 Steam 账号；目标机若需要更新 Mod，应使用同一账号并让 Steam 更新/下载。
 - `security` 等配置可能含服务器令牌或密钥。不要把 U 盘内容或配置目录公开分享。
