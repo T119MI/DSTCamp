@@ -191,24 +191,38 @@ class App(tk.Tk):
 
     def copy_all(self):
         if not messagebox.askyesno("开始迁移","请确认所有服务器、DSTCamp、Steam和饥荒均已退出。现在开始复制吗？"):return
-        policy=self.conflict_policy()
-        if policy is None:return
         root=Path(self.rootv.get())
+        data=root/"Data";programs=root/"Programs"
+        raw_jobs=[
+            ("DSTCamp配置",self.appv.get(),data/"DSTCamp"),
+            ("Klei数据（含Cluster_数字、client_save及客户端Mod配置）",self.kleiv.get(),data/"Klei"/"DoNotStarveTogether"),
+            ("游戏本体（含游戏自带mods目录）",self.gamev.get(),programs/"Don't Starve Together"),
+            ("Steam创意工坊MOD",self.workv.get(),data/"Workshop"/APPID),
+            ("DSTCamp完整程序",self.dstcampv.get(),programs/"DSTCamp")]
+        jobs=[]
+        for label,raw,dst in raw_jobs:
+            if not raw.strip():
+                self.say(f"未指定可选项目，跳过：{label}");continue
+            src=Path(raw)
+            if not src.is_dir():
+                self.say(f"源目录不存在，跳过：{label} — {src}");continue
+            jobs.append((label,src,dst))
+        # Only ask about conflicts when at least one same-relative-path file already exists.
+        has_conflicts=False
+        for label,src,dst in jobs:
+            if not dst.is_dir():continue
+            for s in walk_files(src):
+                if (dst/s.relative_to(src)).exists():
+                    has_conflicts=True;break
+            if has_conflicts:break
+        policy=self.conflict_policy() if has_conflicts else "overwrite"
+        if policy is None:return
         def work():
             root.mkdir(parents=True,exist_ok=True)
-            data=root/"Data";programs=root/"Programs"
-            jobs=[
-                ("DSTCamp配置",Path(self.appv.get()),data/"DSTCamp"),
-                ("Klei数据（包含Cluster_数字、client_save及客户端Mod配置）",Path(self.kleiv.get()),data/"Klei"/"DoNotStarveTogether"),
-                ("游戏本体（含游戏自带mods目录）",Path(self.gamev.get()),programs/"Don't Starve Together"),
-                ("Steam创意工坊MOD",Path(self.workv.get()),data/"Workshop"/APPID),
-                ("DSTCamp完整程序",Path(self.dstcampv.get()),programs/"DSTCamp")]
             total=0
             for label,src,dst in jobs:
-                if not str(src).strip() or not src.is_dir():
-                    self.say(f"可选项目不存在，已跳过：{label} — {src}");continue
                 if label.startswith("Klei"):
-                    n=sum(1 for p in src.iterdir() if p.is_dir() and re.fullmatch(r"Cluster_\d+",p.name))
+                    n=sum(1 for p in src.iterdir() if p.is_dir() and re.fullmatch(r"Cluster_\\d+",p.name))
                     self.say(f"服务器世界扫描：找到 {n} 个 Cluster_数字。")
                 self.say(f"开始复制：{label}")
                 total+=copy_tree(src,dst,policy,self.say)
@@ -217,19 +231,19 @@ class App(tk.Tk):
                 "dstcamp_data":str(data/"DSTCamp"),"klei":str(data/"Klei"/"DoNotStarveTogether"),
                 "workshop":str(data/"Workshop"/APPID),"policy":policy}
             save_json(root/"portable_manifest.json",manifest)
-            bat = "\r\n".join([
+            bat = "\\r\\n".join([
                 "@echo off",
                 'set "ROOT=%~dp0"',
-                'set "GAME=%ROOT%Programs\\Don\'t Starve Together\\bin64\\dontstarve_steam_x64.exe"',
+                'set "GAME=%ROOT%Programs\\\\Don\\'t Starve Together\\\\bin64\\\\dontstarve_steam_x64.exe"',
                 'if not exist "%GAME%" echo 未找到游戏文件，请先复制游戏本体。 & pause & exit /b 1',
                 'start "" "steam://open/main"',
                 "timeout /t 8 /nobreak >nul",
                 'start "" "%GAME%"'
-            ]) + "\r\n"
+            ]) + "\\r\\n"
             (root/"启动饥荒（先登录Steam）.bat").write_text(bat,encoding="utf-8")
             self.say(f"迁移完成：共复制并校验 {total} 个文件。")
-            self.say("游戏本体和Workshop已分开存放；Klei目录保留所有Cluster_数字和client_save内容。")
-            self.say("目标电脑需要Steam客户端、有效授权及系统依赖。请先检查便携环境，不要急着删除本机数据。")
+            self.say("Klei目录保留所有Cluster_数字和client_save；Workshop与游戏本地mods均单独纳入。")
+            self.say("目标电脑仍需Steam客户端、有效授权及系统依赖。")
             self.after(0,lambda:messagebox.showinfo("迁移完成","复制及SHA-256校验完成。请点击“检查便携环境”。"))
         self.run(work)
 
