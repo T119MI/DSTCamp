@@ -257,6 +257,13 @@ class App(tk.Tk):
         def work():
             m=self.get_manifest();root=Path(self.rootv.get());records=[]
             pairs=[(Path(self.kleiv.get()),Path(m["klei"])),(Path(self.appv.get()),Path(m["dstcamp_data"]))]
+            libraries=steam_libraries()
+            chosen=next((lib for lib in libraries if (lib/"steamapps"/"appmanifest_322330.acf").is_file()), libraries[0] if libraries else None)
+            if chosen:
+                pairs.append((chosen/"steamapps"/"workshop"/"content"/APPID,Path(m["workshop"])))
+                self.say(f"Steam Workshop联接目标：{chosen}")
+            else:
+                self.say("未发现Steam库目录，暂不建立Workshop联接；可先在目标电脑安装/启动Steam后重新操作。")
             for src,dst in pairs:
                 if dst.is_dir():
                     item=link_dir(src,dst)
