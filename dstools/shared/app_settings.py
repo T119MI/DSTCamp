@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -107,8 +108,22 @@ _KEY_PUBLIC_CONNECT_HOST = "public_connect_host"  # 公网直连代码用的自�
 _KEY_SHOW_PUBLIC_CONNECT = "show_public_connect"  # 本机开服时是否显示公网直连代码，默认不显示
 
 
+def portable_mode_enabled() -> bool:
+    """由U盘启动器显式开启便携模式；普通安装版不改变原有数据位置。"""
+    return os.environ.get("DSTCAMP_PORTABLE", "").strip().lower() in {"1", "true", "yes"}
+
+
 def get_settings_dir() -> Path:
-    """返回设置文件所在目录：优先 %APPDATA%/DSTCamp，取不到则退回 ~/.dstcamp。"""
+    """返回设置与持久化运行数据目录；便携模式统一写入U盘 Data/DSTCamp。"""
+    if portable_mode_enabled():
+        configured = os.environ.get("DSTCAMP_PORTABLE_HOME", "").strip()
+        if configured:
+            return Path(configured).expanduser().resolve() / "DSTCamp"
+        if getattr(sys, "frozen", False):
+            base = Path(sys.executable).resolve().parent.parent
+        else:
+            base = Path(__file__).resolve().parents[2]
+        return base / "Data" / "DSTCamp"
     appdata = os.environ.get("APPDATA")
     if appdata:
         return Path(appdata) / "DSTCamp"
@@ -276,7 +291,9 @@ def set_dedicated_server_extra_args(value: str) -> None:
 
 
 def get_klei_root_override() -> Path | None:
-    """用户手动指定的 Steam 版存档根目录（替代自动找到的 文档/Klei/DoNotStarveTogether），未设置返回 None。"""
+    """用户手动指定的 Steam 版存档根目录；便携模式强制使用U盘内的Klei数据。"""
+    if portable_mode_enabled():
+        return get_settings_dir().parent / "Klei" / "DoNotStarveTogether"
     raw = load_settings().get(_KEY_KLEI_ROOT_PATH)
     return Path(raw) if raw else None
 
@@ -584,7 +601,9 @@ def set_remind_update_enabled(value: bool) -> None:
 
 
 def get_cache_use_exe_dir() -> bool:
-    """是否把可重建缓存改放到 EXE 同级目录；重启后生效。"""
+    """是否把可重建缓存改放到 EXE 同级目录；便携模式下缓存固定放在U盘数据目录。"""
+    if portable_mode_enabled():
+        return False
     return load_settings().get(_KEY_CACHE_USE_EXE_DIR, False)
 
 
