@@ -1,235 +1,294 @@
 # -*- coding: utf-8 -*-
-"""DST USB Migrator - safe copy, SHA-256 verification and optional Windows junctions."""
+"""DSTCamp USB Portable Manager. Safe copy, conflict policy, reversible per-PC junctions."""
 from __future__ import annotations
-import os, shutil, hashlib, subprocess, threading, re
+import os, re, json, shutil, hashlib, subprocess, threading
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+APPID = "322330"
+DEFAULT = Path(r"D:\DST_Portable")
+KLEI = Path.home() / "Documents" / "Klei" / "DoNotStarveTogether"
 APPDATA = Path(os.environ.get("APPDATA", "")) / "DSTCamp"
-CLIENT_ROOT = Path.home() / "Documents" / "Klei" / "DoNotStarveTogether"
-_account_dirs = sorted((p for p in CLIENT_ROOT.iterdir() if p.is_dir() and p.name.isdigit()), key=lambda p: p.name) if CLIENT_ROOT.is_dir() else []
-CLIENT = _account_dirs[0] if len(_account_dirs) == 1 else CLIENT_ROOT
-DEFAULT_ROOT = Path(r"D:\DST_Portable")
+STAMP = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-def file_hash(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
+def digest(p):
+    h=hashlib.sha256()
+    with p.open("rb") as f:
+        for b in iter(lambda:f.read(1024*1024),b""): h.update(b)
     return h.hexdigest()
 
-def files_under(root: Path):
-    for current, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = [d for d in dirs if not (Path(current) / d).is_symlink()]
+def walk_files(root):
+    for base,dirs,files in os.walk(root,followlinks=False):
+        dirs[:]=[d for d in dirs if not (Path(base)/d).is_symlink()]
         for name in files:
-            p = Path(current) / name
-            if not p.is_symlink():
-                yield p
+            p=Path(base)/name
+            if not p.is_symlink(): yield p
 
-def copy_verified(src: Path, dst: Path, say):
-    src = src.expanduser().resolve()
+def steam_libraries():
+    roots=[]
+    for env in ("PROGRAMFILES(X86)","PROGRAMFILES"):
+        v=os.environ.get(env)
+        if v:
+            p=Path(v)/"Steam"
+            if p.is_dir(): roots.append(p)
+    libs=[]
+    for root in roots:
+        vdf=root/"steamapps"/"libraryfolders.vdf"
+        if vdf.is_file():
+            try:
+                for s in re.findall(r'"path"\s*"([^"]+)"',vdf.read_text(encoding="utf-8",errors="ignore")):
+                    libs.append(Path(s.replace("\\\\","\\")))
+            except OSError: pass
+        libs.append(root)
+    out=[];seen=set()
+    for p in libs:
+        k=str(p).lower()
+        if k not in seen and p.is_dir(): seen.add(k);out.append(p)
+    return out
+
+def detect():
+    d={"game":"","workshop":"","dstcamp":"","steam":[],"clusters":[]}
+    for lib in steam_libraries():
+        d["steam"].append(str(lib))
+        game=lib/"steamapps"/"common"/"Don't Starve Together"
+        workshop=lib/"steamapps"/"workshop"/"content"/APPID
+        if game.is_dir() and not d["game"]: d["game"]=str(game)
+        if workshop.is_dir() and not d["workshop"]: d["workshop"]=str(workshop)
+    if KLEI.is_dir():
+        d["clusters"]=[str(p) for p in KLEI.iterdir() if p.is_dir() and re.fullmatch(r"Cluster_\d+",p.name)]
+    return d
+
+def copy_tree(src,dst,policy,log):
     if not src.is_dir():
-        raise RuntimeError(f"找不到源目录：{src}")
-    if dst.exists():
-        raise RuntimeError(f"目标已存在，为防止覆盖已停止：{dst}")
-    dst.mkdir(parents=True)
-    count = 0
-    for source in files_under(src):
-        rel = source.relative_to(src)
-        target = dst / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-        if source.stat().st_size != target.stat().st_size or file_hash(source) != file_hash(target):
-            raise RuntimeError(f"SHA-256 校验失败：{rel}")
-        count += 1
-        if count % 100 == 0:
-            say(f"已复制并校验 {count} 个文件…")
-    say(f"校验通过：{count} 个文件")
+        log(f"跳过不存在的可选目录：{src}"); return 0
+    src=src.resolve()
+    try:
+        if dst.resolve()==src: raise RuntimeError("源目录和目标目录相同，已停止以防覆盖源文件。")
+    except FileNotFoundError: pass
+    count=0
+    for s in walk_files(src):
+        rel=s.relative_to(src); t=dst/rel
+        t.parent.mkdir(parents=True,exist_ok=True)
+        if t.exists():
+            if policy=="skip": continue
+            if policy=="backup":
+                b=t.with_name(t.name+".before_replace_"+STAMP)
+                n=1
+                while b.exists(): b=t.with_name(t.name+f".before_replace_{STAMP}_{n}");n+=1
+                t.rename(b)
+        shutil.copy2(s,t)
+        if s.stat().st_size!=t.stat().st_size or digest(s)!=digest(t):
+            raise RuntimeError(f"SHA-256校验失败：{rel}")
+        count+=1
+        if count%100==0: log(f"{src.name}：已校验 {count} 个文件")
+    log(f"完成 {src}：复制并校验 {count} 个文件")
     return count
 
-def make_junction(source: Path, target: Path, say):
-    source, target = source.expanduser(), target.expanduser()
-    if not source.is_dir() or source.is_symlink():
-        raise RuntimeError(f"原目录不存在或已经是链接：{source}")
-    if not target.is_dir():
-        raise RuntimeError(f"U盘目标目录不存在：{target}")
-    backup = source.with_name(source.name + "_before_USB_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
-    source.rename(backup)
-    try:
-        cp = subprocess.run(["cmd", "/c", "mklink", "/J", str(source), str(target)],
-                            capture_output=True, text=True, errors="replace")
-        if cp.returncode != 0 or not source.exists():
-            raise RuntimeError((cp.stdout or "") + (cp.stderr or "") or "mklink 失败")
-    except Exception as exc:
-        if not source.exists():
-            backup.rename(source)
-        raise RuntimeError(f"建立联接失败。原目录备份位置：{backup}。原因：{exc}")
-    say(f"目录联接已建立：{source} -> {target}")
-    say(f"原始目录保留在：{backup}")
-    return backup
+def save_json(p,obj):
+    p.parent.mkdir(parents=True,exist_ok=True)
+    tmp=p.with_suffix(p.suffix+".tmp")
+    tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding="utf-8")
+    tmp.replace(p)
 
-class Migrator(tk.Tk):
+def junction(path):
+    try: return path.is_symlink() or bool(path.stat().st_file_attributes & 0x400)
+    except (OSError,AttributeError): return path.is_symlink()
+
+def link_dir(src,dst):
+    src,dst=src.absolute(),dst.absolute()
+    if not dst.is_dir(): raise RuntimeError(f"U盘目标目录不存在：{dst}")
+    if src.exists() and junction(src):
+        if src.resolve()==dst.resolve(): return None
+        raise RuntimeError(f"原路径已是其他链接，拒绝改动：{src}")
+    backup=None
+    if src.exists():
+        if not src.is_dir(): raise RuntimeError(f"原路径不是文件夹：{src}")
+        backup=src.with_name(src.name+"_before_DST_USB_"+STAMP)
+        src.rename(backup)
+    src.parent.mkdir(parents=True,exist_ok=True)
+    r=subprocess.run(["cmd","/c","mklink","/J",str(src),str(dst)],capture_output=True,text=True,errors="replace")
+    if r.returncode or not src.exists():
+        if backup and backup.exists() and not src.exists(): backup.rename(src)
+        raise RuntimeError((r.stdout or "")+(r.stderr or "") or f"建立联接失败：{src}")
+    return {"source":str(src),"target":str(dst),"backup":str(backup) if backup else None}
+
+def unlink_restore(item):
+    src=Path(item["source"]); dst=Path(item["target"])
+    backup=Path(item["backup"]) if item.get("backup") else None
+    if not src.exists() or not junction(src) or src.resolve()!=dst.resolve():
+        raise RuntimeError(f"联接状态与记录不符，未改动：{src}")
+    if backup:
+        if not backup.is_dir(): raise RuntimeError(f"原始备份找不到：{backup}")
+        subprocess.run(["cmd","/c","rmdir",str(src)],check=True,capture_output=True,text=True)
+        backup.rename(src)
+    else:
+        subprocess.run(["cmd","/c","rmdir",str(src)],check=True,capture_output=True,text=True)
+
+class App(tk.Tk):
     def __init__(self):
-        super().__init__()
-        self.title("DST U盘迁移助手")
-        self.geometry("900x700")
-        self.minsize(780, 600)
-        self.root_var = tk.StringVar(value=str(DEFAULT_ROOT))
-        self.app_var = tk.StringVar(value=str(APPDATA))
-        self.client_var = tk.StringVar(value=str(CLIENT))
-        self.server_var = tk.StringVar(value=str(CLIENT_ROOT))
-        self.program_var = tk.StringVar()
-        self.busy = False
-        self.build()
-        self.say("第一版：安全复制 + SHA-256 校验 + 可选目录联接。不会删除原始数据。")
-        self.say("操作前请停止 DSTCamp 服务器，并退出 DSTCamp、Steam 和饥荒。")
+        super().__init__();self.title("DSTCamp U盘便携环境管理器")
+        self.geometry("1020x760");self.minsize(900,650);self.busy=False
+        self.rootv=tk.StringVar(value=str(DEFAULT));self.gamev=tk.StringVar()
+        self.workv=tk.StringVar();self.dstcampv=tk.StringVar()
+        self.appv=tk.StringVar(value=str(APPDATA));self.kleiv=tk.StringVar(value=str(KLEI))
+        self.build();self.scan()
+        self.say("目标是把游戏、DSTCamp、存档、MOD和配置集中到U盘。先扫描、核对，再复制。")
+        self.say("跨电脑仍需目标电脑安装并登录Steam，且账号拥有饥荒联机版授权。")
 
     def build(self):
-        pad = {"padx": 10, "pady": 5}
-        ttk.Label(self, text="DST U盘迁移助手", font=("Microsoft YaHei UI", 18, "bold")).pack(anchor="w", **pad)
-        ttk.Label(self, text="默认目标 D:\\DST_Portable。请核对路径；迁移前关闭相关程序。",
-                  foreground="#9b3b16").pack(anchor="w", **pad)
-        self.pathrow("U盘目标根目录", self.root_var, self.pick_root)
-        self.pathrow("DSTCamp配置目录", self.app_var, self.pick_app)
-        self.pathrow("游戏本地存档目录", self.client_var, self.pick_client)
-        self.pathrow("服务器存档根目录（自动识别 Cluster_*）", self.server_var, self.pick_server)
-        self.filepathrow("DSTCamp.exe（可选）", self.program_var, self.pick_program)
-        bar = ttk.Frame(self); bar.pack(fill="x", **pad)
-        ttk.Button(bar, text="扫描目录", command=self.scan).pack(side="left", padx=4)
-        ttk.Button(bar, text="复制并校验到U盘", command=self.copy).pack(side="left", padx=4)
-        ttk.Button(bar, text="建立DSTCamp配置联接", command=lambda: self.link("app")).pack(side="left", padx=4)
-        ttk.Button(bar, text="建立客户端存档联接", command=lambda: self.link("client")).pack(side="left", padx=4)
-        ttk.Button(bar, text="打开U盘目录", command=self.open_root).pack(side="left", padx=4)
-        self.status = ttk.Label(self, text="就绪"); self.status.pack(anchor="w", **pad)
-        self.out = tk.Text(self, wrap="word", font=("Consolas", 9))
-        self.out.pack(fill="both", expand=True, padx=10, pady=8)
+        pad={"padx":9,"pady":4}
+        ttk.Label(self,text="DSTCamp U盘便携环境管理器",font=("Microsoft YaHei UI",18,"bold")).pack(anchor="w",**pad)
+        ttk.Label(self,text="停止服务器并退出游戏、DSTCamp、Steam后再迁移。原始文件不会主动删除。",foreground="#9b3b16").pack(anchor="w",**pad)
+        for label,var in [("U盘根目录",self.rootv),("游戏本体目录（自动扫描）",self.gamev),
+            ("Steam创意工坊MOD目录",self.workv),("DSTCamp完整程序目录",self.dstcampv),
+            ("DSTCamp配置数据",self.appv),("Klei用户数据根目录",self.kleiv)]:
+            f=ttk.Frame(self);f.pack(fill="x",padx=10,pady=3)
+            ttk.Label(f,text=label,width=27).pack(side="left")
+            ttk.Entry(f,textvariable=var).pack(side="left",fill="x",expand=True,padx=5)
+            ttk.Button(f,text="浏览…",command=lambda v=var:self.pick(v)).pack(side="left")
+        bar=ttk.Frame(self);bar.pack(fill="x",**pad)
+        actions=[("重新扫描",self.scan),("复制全部并校验",self.copy_all),("本机启用U盘数据",self.enable),
+            ("恢复本机原目录",self.restore),("检查便携环境",self.check),("打开U盘目录",self.open_root),
+            ("启动饥荒",self.launch_game),("启动DSTCamp",self.launch_dstcamp)]
+        for label,fn in actions: ttk.Button(bar,text=label,command=fn).pack(side="left",padx=2,pady=2)
+        self.status=ttk.Label(self,text="就绪");self.status.pack(anchor="w",**pad)
+        self.log=tk.Text(self,wrap="word",font=("Consolas",9));self.log.pack(fill="both",expand=True,padx=10,pady=8)
 
-    def pathrow(self, label, var, cmd):
-        row = ttk.Frame(self); row.pack(fill="x", padx=10, pady=3)
-        ttk.Label(row, text=label, width=23).pack(side="left")
-        ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True, padx=5)
-        ttk.Button(row, text="浏览…", command=cmd).pack(side="left")
-
-    def say(self, msg):
-        self.after(0, lambda: (self.out.insert("end", msg + "\n"), self.out.see("end")))
-
-    def pick_root(self):
-        p = filedialog.askdirectory(initialdir=self.root_var.get() or "D:\\")
-        if p: self.root_var.set(p)
-    def pick_app(self):
-        p = filedialog.askdirectory(initialdir=self.app_var.get())
-        if p: self.app_var.set(p)
-    def pick_client(self):
-        p = filedialog.askdirectory(initialdir=str(CLIENT.parent))
-        if p: self.client_var.set(p)
-    def pick_server(self):
-        p = filedialog.askdirectory()
-        if p: self.server_var.set(p)
-    def filepathrow(self, label, var, cmd):
-        row = ttk.Frame(self); row.pack(fill="x", padx=10, pady=3)
-        ttk.Label(row, text=label, width=23).pack(side="left")
-        ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True, padx=5)
-        ttk.Button(row, text="选择EXE…", command=cmd).pack(side="left")
-    def pick_program(self):
-        p = filedialog.askopenfilename(filetypes=[("Windows 程序", "*.exe"), ("所有文件", "*.*")])
-        if p: self.program_var.set(p)
+    def pick(self,var):
+        p=filedialog.askdirectory(initialdir=var.get() or str(Path.home()))
+        if p: var.set(p)
+    def say(self,msg):
+        self.after(0,lambda:(self.log.insert("end",msg+"\n"),self.log.see("end")))
+    def run(self,fn):
+        if self.busy:return
+        self.busy=True;self.status.config(text="正在处理…")
+        def worker():
+            try:fn()
+            except Exception as e:
+                self.say("错误："+str(e));self.after(0,lambda x=str(e):messagebox.showerror("操作失败",x))
+            finally:self.busy=False;self.after(0,lambda:self.status.config(text="就绪"))
+        threading.Thread(target=worker,daemon=True).start()
 
     def scan(self):
-        for label, raw in (("U盘", self.root_var.get()), ("DSTCamp", self.app_var.get()),
-                           ("客户端", self.client_var.get()), ("服务器", self.server_var.get())):
-            if not raw:
-                self.say(f"{label}：未指定"); continue
-            p = Path(raw)
-            self.say(f"{label}：{'存在' if p.is_dir() else '不存在'} — {p}")
+        d=detect()
+        for k,v in d.items(): self.say(f"扫描 {k}: {v}")
+        if d["game"]:self.gamev.set(d["game"])
+        if d["workshop"]:self.workv.set(d["workshop"])
+        if d["clusters"]:self.say(f"已识别 {len(d['clusters'])} 个 Cluster_数字 世界。")
+        if not d["game"]:self.say("未找到游戏本体，请浏览选择 SteamLibrary/steamapps/common/Don't Starve Together。")
+        if not d["workshop"]:self.say("未找到创意工坊目录；没有订阅MOD时可忽略。")
 
-    def run_bg(self, fn):
-        if self.busy: return
-        self.busy = True
-        self.status.config(text="正在处理…")
-        def work():
-            try: fn()
-            except Exception as e:
-                self.say("错误：" + str(e))
-                self.after(0, lambda err=str(e): messagebox.showerror("操作失败", err))
-            finally:
-                self.busy = False
-                self.after(0, lambda: self.status.config(text="就绪"))
-        threading.Thread(target=work, daemon=True).start()
+    def conflict_policy(self):
+        w=tk.Toplevel(self);w.title("文件冲突处理");w.transient(self);w.grab_set()
+        ttk.Label(w,text="U盘已有同名文件。请选择本次所有冲突的处理方式：",padding=12).pack()
+        result={"v":None}
+        row=ttk.Frame(w,padding=10);row.pack()
+        for label,value in [("覆盖U盘文件","overwrite"),("保留旧文件并重命名","backup"),("跳过冲突文件","skip"),("取消",None)]:
+            ttk.Button(row,text=label,command=lambda v=value:(result.update(v=v),w.destroy())).pack(side="left",padx=4)
+        w.wait_window();return result["v"]
 
-    def copy(self):
-        if not messagebox.askyesno("确认", "请确认 DSTCamp、Steam、饥荒和服务器均已退出。继续复制？"):
-            return
+    def copy_all(self):
+        if not messagebox.askyesno("开始迁移","请确认所有服务器、DSTCamp、Steam和饥荒均已退出。现在开始复制吗？"):return
+        policy=self.conflict_policy()
+        if policy is None:return
+        root=Path(self.rootv.get())
         def work():
-            root = Path(self.root_var.get())
-            if root.drive.upper() != "D:" or not Path("D:\\\\").exists():
-                raise RuntimeError("请确认 U盘已连接且目标目录位于 D: 盘。")
-            root.mkdir(parents=True, exist_ok=True)
-            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            jobs = [("DSTCamp_Data", Path(self.app_var.get())),
-                    ("ClientSaves", Path(self.client_var.get()))]
-            for name, src in jobs:
-                if not src.is_dir():
-                    self.say(f"跳过：源目录不存在 {src}"); continue
-                dst = root / name
-                if dst.exists(): dst = root / f"{name}_{stamp}"
-                self.say(f"开始复制：{src} -> {dst}")
-                copy_verified(src, dst, self.say)
-            # Copy only Cluster_<number> world folders from the server save root.
-            if self.server_var.get().strip():
-                server_root = Path(self.server_var.get())
-                if not server_root.is_dir():
-                    raise RuntimeError(f"服务器存档根目录不存在：{server_root}")
-                clusters = [x for x in server_root.iterdir() if x.is_dir() and re.fullmatch(r"Cluster_\d+", x.name)]
-                clusters.sort(key=lambda x: int(x.name.split("_", 1)[1]))
-                if not clusters:
-                    raise RuntimeError(f"没有找到 Cluster_数字 世界目录：{server_root}。请检查服务器存档根目录。")
-                server_dst = root / "ServerSaves"
-                server_dst.mkdir(parents=True, exist_ok=True)
-                for cluster in clusters:
-                    target = server_dst / cluster.name
-                    if target.exists(): target = server_dst / f"{cluster.name}_{stamp}"
-                    self.say(f"开始复制世界：{cluster} -> {target}")
-                    copy_verified(cluster, target, self.say)
-                self.say(f"服务器世界复制完成：共 {len(clusters)} 个 Cluster_数字 目录。")
-            if self.program_var.get().strip():
-                exe = Path(self.program_var.get())
-                if not exe.is_file() or exe.name.lower() != "dstcamp.exe":
-                    raise RuntimeError("所选程序必须是 DSTCamp.exe 文件。")
-                app_dir = root / "DSTCamp"
-                app_dir.mkdir(exist_ok=True)
-                exe_target = app_dir / "DSTCamp.exe"
-                if exe_target.exists():
-                    raise RuntimeError(f"目标程序已存在，为避免覆盖已停止：{exe_target}")
-                shutil.copy2(exe, exe_target)
-                if file_hash(exe) != file_hash(exe_target):
-                    raise RuntimeError("DSTCamp.exe 复制后的 SHA-256 校验失败")
-                self.say(f"DSTCamp.exe 已复制并校验：{exe_target}")
-            self.say("复制任务完成。源目录未删除、未改名。")
-            self.after(0, lambda: messagebox.showinfo("完成", "复制和 SHA-256 校验已完成。请查看日志。"))
-        self.run_bg(work)
+            root.mkdir(parents=True,exist_ok=True)
+            data=root/"Data";programs=root/"Programs"
+            jobs=[
+                ("DSTCamp配置",Path(self.appv.get()),data/"DSTCamp"),
+                ("Klei数据（包含Cluster_数字、client_save及客户端Mod配置）",Path(self.kleiv.get()),data/"Klei"/"DoNotStarveTogether"),
+                ("游戏本体（含游戏自带mods目录）",Path(self.gamev.get()),programs/"Don't Starve Together"),
+                ("Steam创意工坊MOD",Path(self.workv.get()),data/"Workshop"/APPID),
+                ("DSTCamp完整程序",Path(self.dstcampv.get()),programs/"DSTCamp")]
+            total=0
+            for label,src,dst in jobs:
+                if not str(src).strip() or not src.is_dir():
+                    self.say(f"可选项目不存在，已跳过：{label} — {src}");continue
+                if label.startswith("Klei"):
+                    n=sum(1 for p in src.iterdir() if p.is_dir() and re.fullmatch(r"Cluster_\d+",p.name))
+                    self.say(f"服务器世界扫描：找到 {n} 个 Cluster_数字。")
+                self.say(f"开始复制：{label}")
+                total+=copy_tree(src,dst,policy,self.say)
+            manifest={"version":2,"created":datetime.now().isoformat(timespec="seconds"),
+                "game":str(programs/"Don't Starve Together"),"dstcamp":str(programs/"DSTCamp"),
+                "dstcamp_data":str(data/"DSTCamp"),"klei":str(data/"Klei"/"DoNotStarveTogether"),
+                "workshop":str(data/"Workshop"/APPID),"policy":policy}
+            save_json(root/"portable_manifest.json",manifest)
+            bat='@echo off\r\nset "ROOT=%~dp0"\r\nset "GAME=%ROOT%Programs\\Don''t Starve Together\\bin64\\dontstarve_steam_x64.exe"\r\nif not exist "%GAME%" echo 未找到游戏文件，请先复制游戏本体。 & pause & exit /b 1\r\nstart "" "steam://run/322330"\r\ntimeout /t 8 /nobreak >nul\r\nstart "" "%GAME%"\r\n'
+            (root/"启动饥荒（先登录Steam）.bat").write_text(bat,encoding="utf-8")
+            self.say(f"迁移完成：共复制并校验 {total} 个文件。")
+            self.say("游戏本体和Workshop已分开存放；Klei目录保留所有Cluster_数字和client_save内容。")
+            self.say("目标电脑需要Steam客户端、有效授权及系统依赖。请先检查便携环境，不要急着删除本机数据。")
+            self.after(0,lambda:messagebox.showinfo("迁移完成","复制及SHA-256校验完成。请点击“检查便携环境”。"))
+        self.run(work)
 
-    def link(self, which):
-        if not messagebox.askyesno("高风险操作确认",
-            "此操作会把原目录改名保留，再在原位置建立指向U盘的目录联接。\n"
-            "请确认已复制并校验成功，且 DSTCamp、Steam、饥荒均已退出。\n继续吗？"):
-            return
+    def get_manifest(self):
+        p=Path(self.rootv.get())/"portable_manifest.json"
+        if not p.is_file():raise RuntimeError("U盘中没有 portable_manifest.json，请先复制。")
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    def enable(self):
+        if not messagebox.askyesno("启用本机U盘数据","会把本机Klei用户数据和DSTCamp配置目录改为指向U盘；原目录改名备份。以后拔掉U盘前必须退出相关程序。继续？"):return
         def work():
-            root = Path(self.root_var.get())
-            if which == "app":
-                src, dst = Path(self.app_var.get()), root / "DSTCamp_Data"
-            else:
-                src, dst = Path(self.client_var.get()), root / "ClientSaves"
-            if not dst.is_dir():
-                raise RuntimeError(f"尚未找到迁移副本：{dst}。请先复制并校验。")
-            make_junction(src, dst, self.say)
-            self.after(0, lambda: messagebox.showinfo("完成", "目录联接已建立。原始目录已改名保留，请查看日志。"))
-        self.run_bg(work)
+            m=self.get_manifest();root=Path(self.rootv.get());records=[]
+            pairs=[(KLEI,Path(m["klei"])),(APPDATA,Path(m["dstcamp_data"]))]
+            for src,dst in pairs:
+                if dst.is_dir():
+                    item=link_dir(src,dst)
+                    if item:records.append(item);self.say(f"已联接：{src} -> {dst}")
+                else:self.say(f"可选目标不存在，跳过：{dst}")
+            p=root/"host_links.json"
+            old=json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"links":[]}
+            old["links"].extend(records);save_json(p,old)
+            self.after(0,lambda:messagebox.showinfo("完成","本机数据已指向U盘。需要恢复时使用“恢复本机原目录”。"))
+        self.run(work)
+
+    def restore(self):
+        if not messagebox.askyesno("恢复本机原目录","先退出DSTCamp、Steam、饥荒和服务器。将解除本工具建立的联接并恢复原目录。继续？"):return
+        def work():
+            p=Path(self.rootv.get())/"host_links.json"
+            if not p.is_file():raise RuntimeError("没有本机联接记录。")
+            data=json.loads(p.read_text(encoding="utf-8"));failed=[]
+            for item in reversed(data.get("links",[])):
+                try:unlink_restore(item);self.say(f"已恢复：{item['source']}")
+                except Exception as e:failed.append(item);self.say(f"恢复失败：{e}")
+            data["links"]=list(reversed(failed));save_json(p,data)
+            self.after(0,lambda:messagebox.showinfo("恢复结果","全部恢复完成。" if not failed else "部分恢复未完成，请查看日志；未完成项仍保留记录。"))
+        self.run(work)
+
+    def check(self):
+        try:m=self.get_manifest()
+        except Exception as e:messagebox.showerror("检查失败",str(e));return
+        checks=[("游戏启动文件",Path(m["game"])/"bin64"/"dontstarve_steam_x64.exe"),
+            ("DSTCamp完整目录",Path(m["dstcamp"])),("DSTCamp配置",Path(m["dstcamp_data"])),
+            ("Klei存档及客户端配置",Path(m["klei"])),("Steam创意工坊MOD",Path(m["workshop"]))]
+        missing=[]
+        for name,p in checks:
+            ok=p.exists();self.say(f"{'✓' if ok else '缺失'} {name}：{p}")
+            if not ok:missing.append(name)
+        self.say("检查结论："+("缺少 "+", ".join(missing) if missing else "便携数据目录齐全；Steam授权、目标电脑依赖仍需实际验证。"))
 
     def open_root(self):
-        p = Path(self.root_var.get()); p.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(p))
+        p=Path(self.rootv.get());p.mkdir(parents=True,exist_ok=True);os.startfile(str(p))
+    def launch_game(self):
+        try:m=self.get_manifest()
+        except Exception as e:messagebox.showerror("无法启动",str(e));return
+        exe=Path(m["game"])/"bin64"/"dontstarve_steam_x64.exe"
+        if not exe.is_file():messagebox.showerror("无法启动",f"找不到：{exe}");return
+        try:os.startfile("steam://run/322330")
+        except OSError:pass
+        self.after(8000,lambda:subprocess.Popen([str(exe)],cwd=str(exe.parent)))
+    def launch_dstcamp(self):
+        try:m=self.get_manifest()
+        except Exception as e:messagebox.showerror("无法启动",str(e));return
+        folder=Path(m["dstcamp"])
+        exe=folder/"DSTCamp.exe"
+        if not exe.is_file():
+            messagebox.showerror("无法启动","未找到DSTCamp.exe。请在“DSTCamp完整程序目录”选择实际安装目录后重新复制。");return
+        subprocess.Popen([str(exe)],cwd=str(exe.parent))
 
-if __name__ == "__main__":
-    Migrator().mainloop()
+if __name__=="__main__":
+    App().mainloop()
