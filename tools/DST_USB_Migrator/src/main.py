@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
 """DST USB Migrator - safe copy, SHA-256 verification and optional Windows junctions."""
 from __future__ import annotations
-import os, shutil, hashlib, subprocess, threading
+import os, shutil, hashlib, subprocess, threading, re
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APPDATA = Path(os.environ.get("APPDATA", "")) / "DSTCamp"
-CLIENT = Path.home() / "Documents" / "Klei" / "DoNotStarveTogether"
+CLIENT_ROOT = Path.home() / "Documents" / "Klei" / "DoNotStarveTogether"
+_account_dirs = sorted((p for p in CLIENT_ROOT.iterdir() if p.is_dir() and p.name.isdigit()), key=lambda p: p.name) if CLIENT_ROOT.is_dir() else []
+CLIENT = _account_dirs[0] if len(_account_dirs) == 1 else CLIENT_ROOT
 DEFAULT_ROOT = Path(r"D:\DST_Portable")
 
 def file_hash(path: Path) -> str:
