@@ -181,7 +181,7 @@ class Migrator(tk.Tk):
                 server_root = Path(self.server_var.get())
                 if not server_root.is_dir():
                     raise RuntimeError(f"服务器存档根目录不存在：{server_root}")
-                clusters = [x for x in server_root.iterdir() if x.is_dir() and re.fullmatch(r"Cluster_\\d+", x.name)]
+                clusters = [x for x in server_root.iterdir() if x.is_dir() and re.fullmatch(r"Cluster_\d+", x.name)]
                 clusters.sort(key=lambda x: int(x.name.split("_", 1)[1]))
                 if not clusters:
                     raise RuntimeError(f"没有找到 Cluster_数字 世界目录：{server_root}。请检查服务器存档根目录。")
