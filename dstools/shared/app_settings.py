@@ -610,7 +610,9 @@ def get_cache_use_exe_dir() -> bool:
 
 
 def get_cache_dir_override() -> Path | None:
-    """返回用户明确选择的缓存目录；未设置时由资源路径模块决定默认值。"""
+    """返回用户明确选择的缓存目录；便携模式强制使用U盘 Data/DSTCamp/cache。"""
+    if portable_mode_enabled():
+        return None
     raw = load_settings().get(_KEY_CACHE_DIR)
     return Path(raw) if isinstance(raw, str) and raw.strip() else None
 
