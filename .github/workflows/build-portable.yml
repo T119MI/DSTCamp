@@ -66,6 +66,9 @@ jobs:
           pip install -e ".[build]"
 
       - name: Build DSTCamp.exe
+        env:
+        PYTHONUTF8: '1'
+        PYTHONIOENCODING: utf-8
         run: |
           python scripts/build_exe.py --unsigned
 
